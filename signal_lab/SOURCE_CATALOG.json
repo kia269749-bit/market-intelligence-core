@@ -299,6 +299,44 @@
         "treating inclusion as validation"
       ],
       "notes": "Use as a search map; every candidate still requires official-source and license verification."
+    },
+    {
+      "id": "claude_free_manual_review",
+      "provider": "Anthropic Claude",
+      "access": "Free Claude web app only; limited consumer usage; no Claude API or Claude Code entitlement on Free",
+      "role": "Human-mediated code and strategy audit: inspect selected diffs, tests, look-ahead/leakage, data timing, license and risk controls",
+      "project_action": "MANUAL_REVIEW_ONLY_NO_API",
+      "allowed": [
+        "review redacted source snippets and diffs",
+        "identify bugs and look-ahead risks",
+        "propose tests and minimal patches for human review"
+      ],
+      "blocked": [
+        "API calls or automated runtime integration",
+        "secrets, tokens, private keys or personal data",
+        "direct commits or merges",
+        "trade signals or order execution"
+      ],
+      "notes": "User manually submits a bounded review packet in Claude Free and brings the result back. Treat output as an untrusted review, verify every claim locally. Claude Code is not included in the Free plan."
+    },
+    {
+      "id": "grok_free_manual_research",
+      "provider": "xAI Grok",
+      "access": "Free Grok web/app tier has limited chat and limited real-time web/X search; no API access in Free tier",
+      "role": "Human-mediated discovery of candidate strategy repositories, upstream maintenance/license checks, current public-source context and independent research critique",
+      "project_action": "MANUAL_RESEARCH_ONLY_NO_API",
+      "allowed": [
+        "discover public repositories and official documentation",
+        "summarize public market/news context with source links",
+        "challenge assumptions and list counter-evidence"
+      ],
+      "blocked": [
+        "xAI API/X Search API integration without paid usage",
+        "automated runtime calls",
+        "secrets or write-enabled tools",
+        "trade execution or order generation"
+      ],
+      "notes": "User manually submits bounded research tasks in Grok Free and brings back source URLs and findings. Keep existing xai_grok_x_search API worker separate; it remains key/budget-gated and may incur charges."
     }
   ]
 }
