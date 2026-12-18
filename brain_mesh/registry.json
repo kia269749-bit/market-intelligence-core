@@ -187,6 +187,35 @@
       "status": "architecture_reference",
       "mode": "simulation_only",
       "council": "risk_portfolio"
+    },
+    {
+      "id": "claude_free_manual_review",
+      "source_id": "claude_free_manual_review",
+      "status": "manual_user_mediated_free_tier_no_api",
+      "mode": "manual_read_only",
+      "council": "quant_strategy",
+      "runtime_enabled": false,
+      "execution_blocked": true
+    },
+    {
+      "id": "grok_free_manual_research",
+      "source_id": "grok_free_manual_research",
+      "status": "manual_user_mediated_free_tier_no_api",
+      "mode": "manual_read_only",
+      "council": "news_social",
+      "runtime_enabled": false,
+      "execution_blocked": true
     }
-  ]
+  ],
+  "free_ai_policy": {
+    "mode": "manual_user_mediated_only",
+    "no_api_keys": true,
+    "no_paid_api_calls": true,
+    "claude_free": "manual review only; Claude Code/API unavailable on Free",
+    "grok_free": "manual research only; Grok API/X Search API unavailable on Free",
+    "outputs_are_untrusted": true,
+    "require_source_links_and_human_verification": true,
+    "no_signal_authority": true,
+    "no_execution_authority": true
+  }
 }
