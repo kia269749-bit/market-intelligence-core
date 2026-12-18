@@ -4,7 +4,6 @@ name: Signal Lab v1 BTC Phase 0
 # Re-enable ONLY with written protocol approval. Do not remove this comment.
 on:
   workflow_dispatch:
-    if: ${{ false }}  # DISABLED - see header comment
     inputs:
       protocol_approval:
         description: 'Type exactly: I_HAVE_PROTOCOL_APPROVAL'
@@ -14,6 +13,7 @@ permissions:
   contents: read
 jobs:
   btc-phase0:
+    if: ${{ false }}  # DISABLED - see header comment
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
