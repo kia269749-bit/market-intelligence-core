@@ -37,3 +37,23 @@ For clusters, sort by `entry_time` ascending and track the maximum exit time in 
 Two trades overlap if and only if their time intervals overlap in their interiors. A boundary touch is not overlap: if one trade exits at exactly the timestamp another enters, `entry_time == prior_exit_time` is eligible for selection and starts a new cluster. MIS and cluster calculations use this same boundary convention.
 
 The protocol trade-count gate passes only when `independent_trades >= 200`. Raw entries and cluster count are diagnostic values and cannot substitute for the independent count.
+
+
+## Diagnostic Results (2026-12-19)
+
+Executed `capture-trades` followed by `diagnose` on the MIS-fixed runner using the first chronological 60% development segment. The historical `dev_multi.json` remained unchanged; its SHA-256 is recorded in `signal_lab/reports/diagnostic_results.json`.
+
+| TF | total_entries | cluster_count | independent_trades | status |
+|---|---:|---:|---:|---|
+| 15m | 30101 | 5661 | 10736 | PASS |
+| 1h | 8194 | 1865 | 3231 | PASS |
+| 4h | 2162 | 492 | 877 | PASS |
+| 1d | 363 | 74 | 143 | BELOW |
+
+**Key finding:** 1d failed two independent conditions: the historical baseline had negative returns, and its independent trade count was 143, below the required 200. The trade-count diagnostic alone does not establish profitability or overall protocol acceptance.
+
+**1d scope decision:** `EXCLUDED_FROM_FREQTRADE_SCOPE`. Daily is not a Freqtrade target. Any incidental positive 1d result may be recorded as a bonus, not a target.
+
+For clarity: a 1d strategy must produce at least 200 independent trades under the MIS definition; the required raw trade frequency has not yet been determined.
+
+The diagnostic is a count-gate result only. It does not authorize or imply a successful economic edge.

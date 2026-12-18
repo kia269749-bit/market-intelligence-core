@@ -1,0 +1,54 @@
+{
+  "protocol_version": "multi_asset_2026-11-24_amend1",
+  "diagnostic_date": "2026-12-19",
+  "method": "max_independent_set_interval_scheduling",
+  "threshold_independent_trades": 200,
+  "results": {
+    "15m": {
+      "total_entries": 30101,
+      "cluster_count": 5661,
+      "independent_trades": 10736,
+      "status": "PASS_TRADE_COUNT_GATE"
+    },
+    "1h": {
+      "total_entries": 8194,
+      "cluster_count": 1865,
+      "independent_trades": 3231,
+      "status": "PASS_TRADE_COUNT_GATE"
+    },
+    "4h": {
+      "total_entries": 2162,
+      "cluster_count": 492,
+      "independent_trades": 877,
+      "status": "PASS_TRADE_COUNT_GATE"
+    },
+    "1d": {
+      "total_entries": 363,
+      "cluster_count": 74,
+      "independent_trades": 143,
+      "status": "BELOW_MINIMUM_INDEPENDENT_TRADES"
+    }
+  },
+  "acc_assets": [
+    "BTCUSDT",
+    "ETHUSDT",
+    "ADAUSDT",
+    "SOLUSDT",
+    "XRPUSDT"
+  ],
+  "data_manifest_sha256_ref": "signal_lab/DATA_MANIFEST_multi.json",
+  "dev_multi_json_sha256": "967c49ea98dace88b9828e8e5ce35a771ef84f6ab4bc203de6504de78402c5e0",
+  "notes": [
+    "MIS uses interval scheduling sorted by exit_time ascending",
+    "Non-overlap boundary: entry_time >= last_exit (touch is not overlap)",
+    "Within single asset, trades are sequential by construction; MIS reduction occurs only across assets",
+    "cluster_count = connected components of interval-overlap graph (boundary consistent with MIS)",
+    "All 28 source CSVs matched the data manifest by SHA-256 and candle count",
+    "Per-asset trade counts matched the historical dev_multi.json for all 28 asset/timeframe combinations",
+    "The diagnostic validates the independent-trade-count gate only; it does not establish profitability or overall protocol acceptance"
+  ],
+  "baseline_1d_double_rejection": "Baseline was rejected on 1d for negative returns. Diagnostic additionally shows it fails the independent-trade-count gate (143 < 200). These are independent rejection conditions.",
+  "next_experiment": "freqtrade",
+  "1d_policy_decision": "EXCLUDED_FROM_FREQTRADE_SCOPE",
+  "1d_note": "Baseline double-rejected. Daily trade frequency structurally below MIS threshold. Not a Freqtrade target. Any incidental positive 1d result may be recorded as a bonus, not a target."
+}
