@@ -37,7 +37,3 @@ For clusters, sort by `entry_time` ascending and track the maximum exit time in 
 Two trades overlap if and only if their time intervals overlap in their interiors. A boundary touch is not overlap: if one trade exits at exactly the timestamp another enters, `entry_time == prior_exit_time` is eligible for selection and starts a new cluster. MIS and cluster calculations use this same boundary convention.
 
 The protocol trade-count gate passes only when `independent_trades >= 200`. Raw entries and cluster count are diagnostic values and cannot substitute for the independent count.
-
-## Exposure-matched test 6b
-
-`BLOCKED_ON_SPEC`. No 6b implementation is included in this change. The full authoritative specification has not yet been independently recovered from a separate protocol source and verified. Do not infer or implement the exposure formula, comparator, bootstrap statistic, or acceptance decision from partial notes. The locked Amendment 2 record remains unchanged.
