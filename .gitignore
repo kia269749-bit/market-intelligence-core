@@ -4,3 +4,5 @@ __pycache__/
 data/
 reports/
 signal_lab/data/
+signal_lab/reports/*_trades.jsonl
+verify_28.py
