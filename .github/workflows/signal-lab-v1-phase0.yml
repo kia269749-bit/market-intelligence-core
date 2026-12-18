@@ -1,13 +1,19 @@
 name: Signal Lab v1 BTC Phase 0
+# ⚠️ DISABLED BY SUPERVISOR 2026-12-19
+# Reason: this workflow can trigger sealed_holdout_once re-execution.
+# Re-enable ONLY with written protocol approval. Do not remove this comment.
 on:
-  push:
-    branches: [research/signal-lab-v1-20261124]
-    paths: [signal_lab/TRIGGER/**]
   workflow_dispatch:
+    inputs:
+      protocol_approval:
+        description: 'Type exactly: I_HAVE_PROTOCOL_APPROVAL'
+        required: true
+        default: 'NO'
 permissions:
   contents: read
 jobs:
   btc-phase0:
+    if: ${{ false }}  # DISABLED - see header comment
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
