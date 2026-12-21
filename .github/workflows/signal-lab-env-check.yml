@@ -2,6 +2,9 @@ name: Signal Lab environment check
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - research/signal-lab-v1-20261124
 
 permissions:
   contents: read
