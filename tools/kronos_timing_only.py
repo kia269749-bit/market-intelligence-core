@@ -38,8 +38,8 @@ def main():
     rng = np.random.default_rng(20261109)
     base = 100.0 + np.cumsum(rng.normal(0, 0.03, CONTEXT))
     frame = pd.DataFrame({"open":base,"high":base+0.08,"low":base-0.08,"close":base+rng.normal(0,0.02,CONTEXT),"volume":rng.uniform(100,1000,CONTEXT),"amount":rng.uniform(10000,100000,CONTEXT)})
-    x_ts = pd.date_range("2024-01-01", periods=CONTEXT, freq="15min")
-    y_ts = pd.date_range(x_ts[-1] + pd.Timedelta(minutes=15), periods=1, freq="15min")
+    x_ts = pd.Series(pd.date_range("2024-01-01", periods=CONTEXT, freq="15min"))
+    y_ts = pd.Series(pd.date_range(x_ts.iloc[-1] + pd.Timedelta(minutes=15), periods=1, freq="15min"))
     timings = []
     with torch.inference_mode():
         torch.manual_seed(20261109)
