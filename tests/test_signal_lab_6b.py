@@ -13,13 +13,13 @@ def test_section_6b_reuses_locked_boot_function():
     assert signal_lab_6b.boot is boot
 
 
-def test_exposure_is_daily_open_notional_over_beginning_capital():
+def test_exposure_and_daily_return_use_beginning_capital():
     day = 86_400_000
     trades = [
         {"entry_time": 10, "exit_time": day + 20, "notional": 100.0, "pnl_usd": 10.0},
         {"entry_time": day + 30, "exit_time": day * 2 + 20, "notional": 50.0, "pnl_usd": -5.0},
     ]
-    mean, by_day, returns = _asset_exposure(trades, [], 0, 1, 500.0)
+    mean, by_day, returns = _asset_exposure(trades, 0, 1, 500.0)
     assert by_day[0] == pytest.approx(0.2)
     assert by_day[1] == pytest.approx(0.3)
     assert mean == pytest.approx(0.25)
@@ -33,7 +33,7 @@ def test_nonpositive_beginning_capital_fails_closed():
         {"entry_time": 1, "exit_time": day - 1, "notional": 100.0, "pnl_usd": -500.0}
     ]
     with pytest.raises(ValueError, match="non-positive beginning-of-day capital"):
-        _asset_exposure(trades, [], 1, 1, 500.0)
+        _asset_exposure(trades, 1, 1, 500.0)
 
 
 def test_initial_capital_must_be_positive():
