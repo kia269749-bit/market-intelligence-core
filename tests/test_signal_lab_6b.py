@@ -41,16 +41,28 @@ def test_initial_capital_must_be_positive():
         exposure_matched_test({}, {}, initial_capital=0)
 
 
-def test_comparator_cost_is_charged_once_on_first_return_day():
+def test_comparator_cost_day_and_locked_bootstrap_are_fixed():
+    day = 86_400_000
     daily = {}
+    trades = {}
     for asset in ASSETS:
         daily[asset] = [
-            {"open_time": 0, "close": 100.0},
-            {"open_time": 86_400_000, "close": 101.0},
-            {"open_time": 2 * 86_400_000, "close": 102.0},
+            {"open_time": i * day, "close": 100.0 + i}
+            for i in range(6)
         ]
-    result = exposure_matched_test({a: [] for a in ASSETS}, daily)
-    assert result["evaluation_days"] == 2
+        trades[asset] = [
+            {"entry_time": 1, "exit_time": 5 * day - 1,
+             "notional": 50.0, "pnl_usd": 0.0}
+        ]
+    result = exposure_matched_test(trades, daily)
+    assert result["evaluation_days"] == 5
     assert result["one_time_cost_day_utc"] == "1970-01-02"
-    assert all(value == 0.0 for value in result["exposure_per_asset"].values())
-    assert result["bootstrap"]["implementation"] == "tools/signal_lab_runner.py:boot"
+    assert all(value > 0.0 for value in result["exposure_per_asset"].values())
+    assert result["bootstrap"] == {
+        "implementation": "tools/signal_lab_runner.py:boot",
+        "type": "moving_block",
+        "block_calendar_days": 5,
+        "repetitions": 10000,
+        "seed": 20261109,
+        "tail": "one_sided",
+    }
