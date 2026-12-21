@@ -1,0 +1,60 @@
+name: Signal Lab Kronos timing only
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/signal-lab-v1-20261124
+    paths:
+      - "tools/kronos_timing_only.py"
+      - ".github/workflows/signal-lab-kronos-timing.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  kronos-timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Signal Lab repository
+        uses: actions/checkout@v4
+      - name: Checkout exact Kronos code revision
+        uses: actions/checkout@v4
+        with:
+          repository: shiyu-coder/Kronos
+          ref: 67b630e67f6a18c9e9be918d9b4337c960db1e9a
+          path: vendor/Kronos
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install pinned Kronos requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r vendor/Kronos/requirements.txt
+      - name: Download exact model and tokenizer revisions
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download(repo_id="NeoQuasar/Kronos-small", revision="901c26c1332695a2a8f243eb2f37243a37bea320", local_dir="${{ runner.temp }}/kronos-model")
+          snapshot_download(repo_id="NeoQuasar/Kronos-Tokenizer-base", revision="0e0117387f39004a9016484a186a908917e22426", local_dir="${{ runner.temp }}/kronos-tokenizer")
+          PY
+      - name: Verify pinned hashes and run offline synthetic timing only
+        env:
+          KRONOS_MODEL_DIR: ${{ runner.temp }}/kronos-model
+          KRONOS_TOKENIZER_DIR: ${{ runner.temp }}/kronos-tokenizer
+          KRONOS_SOURCE_DIR: vendor/Kronos
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: python tools/kronos_timing_only.py
+      - name: Upload timing report
+        uses: actions/upload-artifact@v4
+        with:
+          name: kronos-timing-only
+          path: signal_lab/reports/kronos_timing_only.json
+          if-no-files-found: error
+          retention-days: 30
