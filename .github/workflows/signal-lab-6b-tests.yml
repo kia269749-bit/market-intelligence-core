@@ -1,0 +1,30 @@
+name: Signal Lab 6b unit tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/signal-lab-v1-20261124
+    paths:
+      - "tools/signal_lab_6b.py"
+      - "tests/test_signal_lab_6b.py"
+      - ".github/workflows/signal-lab-6b-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install test dependencies
+        run: python -m pip install "numpy" "pytest"
+      - name: Run locked 6b unit tests
+        run: python -m pytest -q tests/test_signal_lab_6b.py
