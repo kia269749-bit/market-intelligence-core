@@ -5,8 +5,12 @@ No strategy execution, holdout access, parameter tuning, or network access occur
 """
 from __future__ import annotations
 
+import csv
+import json
+import sys
 from datetime import datetime, timezone
 from math import isfinite
+from pathlib import Path
 
 from signal_lab_runner import boot
 
@@ -159,3 +163,48 @@ def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
         "research_only": True,
         "live_orders": False
     }
+
+
+def main() -> None:
+    if len(sys.argv) != 2 or sys.argv[1] not in ("15m", "1h", "4h", "1d"):
+        raise SystemExit("usage: python tools/signal_lab_6b.py <15m|1h|4h|1d>")
+    timeframe = sys.argv[1]
+    trade_path = Path("signal_lab/reports") / f"dev_multi_{timeframe}_trades.jsonl"
+    if not trade_path.exists():
+        raise FileNotFoundError(f"missing candidate trade log: {trade_path}")
+    trades_by_asset = {asset: [] for asset in ASSETS}
+    with trade_path.open(encoding="utf-8") as handle:
+        for line_no, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            asset = row.get("asset")
+            if asset not in trades_by_asset:
+                continue
+            _validate_trade(row, asset)
+            trades_by_asset[asset].append(row)
+
+    daily_rows_by_asset = {}
+    for asset in ASSETS:
+        path = Path("signal_lab/data") / f"{asset}_1d.csv"
+        if not path.exists():
+            raise FileNotFoundError(f"missing daily OHLC file: {path}")
+        with path.open(newline="", encoding="utf-8") as handle:
+            daily_rows_by_asset[asset] = [
+                {"open_time": int(row["open_time"]), "close": float(row["close"])}
+                for row in csv.DictReader(handle)
+            ]
+
+    result = exposure_matched_test(trades_by_asset, daily_rows_by_asset)
+    result["timeframe"] = timeframe
+    result["trade_log"] = str(trade_path)
+    result["research_only"] = True
+    result["live_orders"] = False
+    output = Path("signal_lab/reports") / f"exposure_matched_6b_{timeframe}.json"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
