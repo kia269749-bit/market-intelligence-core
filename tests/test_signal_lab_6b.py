@@ -87,3 +87,32 @@ def test_candidate_trade_outside_dev_window_is_rejected():
         exposure_matched_test(
             trades, daily, evaluation_start_day=1, evaluation_end_day=5
         )
+
+
+def test_holdout_price_rows_do_not_change_section_6b_result():
+    dev_daily = {
+        asset: [{"open_time": i * DAY, "close": 100.0 + i}
+                for i in range(8)]
+        for asset in ASSETS
+    }
+    trades = {
+        asset: [{"entry_time": DAY, "exit_time": 7 * DAY - 1,
+                 "notional": 50.0, "pnl_usd": 0.0}]
+        for asset in ASSETS
+    }
+    with_holdout_rows = {
+        asset: rows + [
+            {"open_time": 8 * DAY, "close": 10_000.0},
+            {"open_time": 9 * DAY, "close": 0.01},
+        ]
+        for asset, rows in dev_daily.items()
+    }
+
+    without_holdout = exposure_matched_test(
+        trades, dev_daily, evaluation_start_day=1, evaluation_end_day=6
+    )
+    with_holdout = exposure_matched_test(
+        trades, with_holdout_rows, evaluation_start_day=1, evaluation_end_day=6
+    )
+
+    assert with_holdout == without_holdout
