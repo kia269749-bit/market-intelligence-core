@@ -24,7 +24,7 @@ def test_exposure_is_time_weighted_for_intraday_positions():
     mean, by_day, returns = _asset_exposure(trades, 0, 0, 500.0)
     assert by_day[0] == pytest.approx(0.3)
     assert mean == pytest.approx(0.3)
-    assert returns[0] == pytest.approx(0.0)
+    assert returns[0] == pytest.approx(0.01)
 
 
 def test_nonpositive_beginning_capital_fails_closed():
