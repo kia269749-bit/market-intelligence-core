@@ -29,7 +29,7 @@ def test_exposure_is_time_weighted_for_intraday_positions():
 
 def test_nonpositive_beginning_capital_fails_closed():
     trades = [
-        {"entry_time": DAY, "exit_time": 2 * DAY - 1,
+        {"entry_time": 0, "exit_time": DAY - 1,
          "notional": 100.0, "pnl_usd": -500.0}
     ]
     with pytest.raises(ValueError, match="non-positive beginning-of-day capital"):
@@ -49,18 +49,18 @@ def test_section_6b_uses_explicit_dev_window_and_locked_bootstrap():
     for asset in ASSETS:
         daily[asset] = [
             {"open_time": i * DAY, "close": 100.0 + i}
-            for i in range(7)
+            for i in range(8)
         ]
         trades[asset] = [
-            {"entry_time": DAY, "exit_time": 6 * DAY - 1,
+            {"entry_time": DAY, "exit_time": 7 * DAY - 1,
              "notional": 50.0, "pnl_usd": 0.0}
         ]
     result = exposure_matched_test(
-        trades, daily, evaluation_start_day=1, evaluation_end_day=5
+        trades, daily, evaluation_start_day=1, evaluation_end_day=6
     )
-    assert result["evaluation_days"] == 4
+    assert result["evaluation_days"] == 5
     assert result["evaluation_start_day_utc"] == "1970-01-02"
-    assert result["evaluation_end_day_utc"] == "1970-01-06"
+    assert result["evaluation_end_day_utc"] == "1970-01-07"
     assert result["one_time_cost_day_utc"] == "1970-01-03"
     assert all(value > 0.0 for value in result["exposure_per_asset"].values())
     assert result["bootstrap"] == {
