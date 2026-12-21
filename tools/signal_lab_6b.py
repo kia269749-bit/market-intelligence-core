@@ -1,0 +1,150 @@
+"""Section 6b exposure-matched comparator.
+
+Uses the exact moving-block bootstrap implementation (boot) already locked in
+tools/signal_lab_runner.py. This module does not run strategies or touch holdout.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timezone
+from math import isfinite
+
+from signal_lab_runner import boot
+
+DAY_MS = 86_400_000
+CAPITAL_USD = 500.0
+ROUND_TRIP_COST = 0.0012
+ASSETS = ("BTCUSDT", "ETHUSDT", "ADAUSDT", "SOLUSDT", "XRPUSDT")
+
+
+def _utc_day(ms: int) -> int:
+    return int(ms) // DAY_MS
+
+
+def _validate_trade(row: dict, asset: str) -> None:
+    required = ("entry_time", "exit_time", "notional", "pnl_usd")
+    missing = [key for key in required if key not in row]
+    if missing:
+        raise ValueError(f"{asset} trade missing required fields: {', '.join(missing)}")
+    entry, exit_ = int(row["entry_time"]), int(row["exit_time"])
+    notional, pnl = float(row["notional"]), float(row["pnl_usd"])
+    if exit_ < entry:
+        raise ValueError(f"{asset} trade exit_time precedes entry_time")
+    if not isfinite(notional) or notional < 0 or not isfinite(pnl):
+        raise ValueError(f"{asset} trade has invalid notional or pnl_usd")
+
+
+def _asset_exposure(trades: list[dict], daily_rows: list[dict],
+                    first_day: int, last_day: int,
+                    initial_capital: float) -> tuple[float, dict]:
+    """Mean daily open notional / beginning-of-day equity over inclusive days."""
+    validated = []
+    for row in trades:
+        _validate_trade(row, "asset")
+        validated.append(row)
+
+    exposure_by_day = {}
+    for day in range(first_day, last_day + 1):
+        day_start, day_end = day * DAY_MS, (day + 1) * DAY_MS
+        # Realized PnL is included only after the trade has closed before this day.
+        realized = sum(float(t["pnl_usd"]) for t in validated
+                       if int(t["exit_time"]) < day_start)
+        beginning_capital = float(initial_capital) + realized
+        if not isfinite(beginning_capital) or beginning_capital <= 0:
+            raise ValueError(
+                f"non-positive beginning-of-day capital for UTC day {day}: "
+                f"{beginning_capital}"
+            )
+        open_notional = sum(
+            float(t["notional"]) for t in validated
+            if int(t["entry_time"]) < day_end and int(t["exit_time"]) >= day_start
+        )
+        exposure_by_day[day] = open_notional / beginning_capital
+
+    mean_exposure = (sum(exposure_by_day.values()) / len(exposure_by_day)
+                     if exposure_by_day else 0.0)
+    return mean_exposure, exposure_by_day
+
+
+def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
+                          daily_rows_by_asset: dict[str, list[dict]],
+                          initial_capital: float = CAPITAL_USD) -> dict:
+    """Compute locked 6b statistic on the equal-weight five-asset portfolio.
+
+    The one-time comparator cost is charged on the first calendar day of the
+    common evaluation window, as selected before any candidate result is seen.
+    """
+    if not isfinite(float(initial_capital)) or float(initial_capital) <= 0:
+        raise ValueError("initial_capital must be finite and strictly positive")
+
+    close_by_asset = {}
+    ranges = []
+    for asset in ASSETS:
+        rows = daily_rows_by_asset.get(asset, [])
+        if len(rows) < 2:
+            raise ValueError(f"{asset}: at least two daily candles are required")
+        closes = {}
+        for row in rows:
+            day = _utc_day(row["open_time"])
+            close = float(row["close"])
+            if not isfinite(close) or close <= 0:
+                raise ValueError(f"{asset}: invalid daily close on UTC day {day}")
+            closes[day] = close
+        days = sorted(closes)
+        if len(days) != len(set(days)):
+            raise ValueError(f"{asset}: duplicate daily candle dates")
+        close_by_asset[asset] = closes
+        ranges.append((days[0], days[-1]))
+
+    first_day = max(start for start, _ in ranges)
+    last_day = min(end for _, end in ranges)
+    valid_days = [
+        day for day in range(first_day + 1, last_day + 1)
+        if all(day in close_by_asset[a] and day - 1 in close_by_asset[a]
+               for a in ASSETS)
+    ]
+    if len(valid_days) < 2:
+        raise ValueError("insufficient common daily return observations")
+
+    exposures = {}
+    for asset in ASSETS:
+        exposure, _ = _asset_exposure(
+            trades_by_asset.get(asset, []), daily_rows_by_asset[asset],
+            first_day, last_day, float(initial_capital)
+        )
+        exposures[asset] = exposure
+
+    diffs = []
+    for day in valid_days:
+        daily_portfolio_diff = 0.0
+        for asset in ASSETS:
+            daily_return = (close_by_asset[asset][day] /
+                            close_by_asset[asset][day - 1] - 1.0)
+            comparator_return = exposures[asset] * daily_return
+            if day == valid_days[0]:
+                comparator_return -= exposures[asset] * ROUND_TRIP_COST
+            daily_portfolio_diff += -comparator_return
+        diffs.append(daily_portfolio_diff / len(ASSETS))
+
+    observed, p_value = boot(diffs, B=10000, L=5, seed=20261109)
+    return {
+        "status": "COMPUTED",
+        "section": "6b",
+        "exposure_per_asset": exposures,
+        "evaluation_days": len(valid_days),
+        "one_time_cost_day_utc": datetime.fromtimestamp(
+            valid_days[0] * 86400, tz=timezone.utc
+        ).date().isoformat(),
+        "mean_daily_strategy_minus_comparator": observed,
+        "p_one_sided": p_value,
+        "bootstrap": {
+            "implementation": "tools/signal_lab_runner.py:boot",
+            "type": "moving_block",
+            "block_calendar_days": 5,
+            "repetitions": 10000,
+            "seed": 20261109,
+            "tail": "one_sided"
+        },
+        "research_only": True,
+        "live_orders": False
+    }
