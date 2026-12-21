@@ -8,55 +8,60 @@ from signal_lab_runner import boot
 from signal_lab_6b import _asset_exposure, exposure_matched_test, ASSETS
 
 
+DAY = 86_400_000
+
+
 def test_section_6b_reuses_locked_boot_function():
     import signal_lab_6b
     assert signal_lab_6b.boot is boot
 
 
-def test_exposure_and_daily_return_use_beginning_capital():
-    day = 86_400_000
+def test_exposure_is_time_weighted_for_intraday_positions():
     trades = [
-        {"entry_time": 10, "exit_time": day + 20, "notional": 100.0, "pnl_usd": 10.0},
-        {"entry_time": day + 30, "exit_time": day * 2 + 20, "notional": 50.0, "pnl_usd": -5.0},
+        {"entry_time": 0, "exit_time": DAY // 2, "notional": 100.0, "pnl_usd": 10.0},
+        {"entry_time": DAY // 2, "exit_time": DAY, "notional": 200.0, "pnl_usd": -5.0},
     ]
-    mean, by_day, returns = _asset_exposure(trades, 0, 1, 500.0)
-    assert by_day[0] == pytest.approx(0.2)
-    assert by_day[1] == pytest.approx(0.3)
-    assert mean == pytest.approx(0.25)
+    mean, by_day, returns = _asset_exposure(trades, 0, 0, 500.0)
+    assert by_day[0] == pytest.approx(0.3)
+    assert mean == pytest.approx(0.3)
     assert returns[0] == pytest.approx(0.0)
-    assert returns[1] == pytest.approx(10.0 / 500.0)
 
 
 def test_nonpositive_beginning_capital_fails_closed():
-    day = 86_400_000
     trades = [
-        {"entry_time": 1, "exit_time": day - 1, "notional": 100.0, "pnl_usd": -500.0}
+        {"entry_time": DAY, "exit_time": 2 * DAY - 1,
+         "notional": 100.0, "pnl_usd": -500.0}
     ]
     with pytest.raises(ValueError, match="non-positive beginning-of-day capital"):
         _asset_exposure(trades, 1, 1, 500.0)
 
 
-def test_initial_capital_must_be_positive():
+def test_initial_capital_and_dev_bounds_are_required():
     with pytest.raises(ValueError, match="initial_capital"):
         exposure_matched_test({}, {}, initial_capital=0)
+    with pytest.raises(ValueError, match="explicit development evaluation day bounds"):
+        exposure_matched_test({}, {})
 
 
-def test_comparator_cost_day_and_locked_bootstrap_are_fixed():
-    day = 86_400_000
+def test_section_6b_uses_explicit_dev_window_and_locked_bootstrap():
     daily = {}
     trades = {}
     for asset in ASSETS:
         daily[asset] = [
-            {"open_time": i * day, "close": 100.0 + i}
-            for i in range(6)
+            {"open_time": i * DAY, "close": 100.0 + i}
+            for i in range(7)
         ]
         trades[asset] = [
-            {"entry_time": 1, "exit_time": 5 * day - 1,
+            {"entry_time": DAY, "exit_time": 6 * DAY - 1,
              "notional": 50.0, "pnl_usd": 0.0}
         ]
-    result = exposure_matched_test(trades, daily)
-    assert result["evaluation_days"] == 5
-    assert result["one_time_cost_day_utc"] == "1970-01-02"
+    result = exposure_matched_test(
+        trades, daily, evaluation_start_day=1, evaluation_end_day=5
+    )
+    assert result["evaluation_days"] == 4
+    assert result["evaluation_start_day_utc"] == "1970-01-02"
+    assert result["evaluation_end_day_utc"] == "1970-01-06"
+    assert result["one_time_cost_day_utc"] == "1970-01-03"
     assert all(value > 0.0 for value in result["exposure_per_asset"].values())
     assert result["bootstrap"] == {
         "implementation": "tools/signal_lab_runner.py:boot",
@@ -66,3 +71,19 @@ def test_comparator_cost_day_and_locked_bootstrap_are_fixed():
         "seed": 20261109,
         "tail": "one_sided",
     }
+
+
+def test_candidate_trade_outside_dev_window_is_rejected():
+    daily = {
+        asset: [{"open_time": i * DAY, "close": 100.0 + i} for i in range(7)]
+        for asset in ASSETS
+    }
+    trades = {
+        asset: [{"entry_time": 0, "exit_time": DAY,
+                 "notional": 50.0, "pnl_usd": 0.0}]
+        for asset in ASSETS
+    }
+    with pytest.raises(ValueError, match="outside development interval"):
+        exposure_matched_test(
+            trades, daily, evaluation_start_day=1, evaluation_end_day=5
+        )
