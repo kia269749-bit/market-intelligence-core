@@ -1,11 +1,10 @@
-"""Section 6b exposure-matched comparator.
+"""Locked Signal Lab section 6b exposure-matched test.
 
-Uses the exact moving-block bootstrap implementation (boot) already locked in
-tools/signal_lab_runner.py. This module does not run strategies or touch holdout.
+Reuses the exact moving-block bootstrap function from signal_lab_runner.py.
+No strategy execution, holdout access, parameter tuning, or network access occurs.
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import datetime, timezone
 from math import isfinite
 
@@ -34,45 +33,53 @@ def _validate_trade(row: dict, asset: str) -> None:
         raise ValueError(f"{asset} trade has invalid notional or pnl_usd")
 
 
-def _asset_exposure(trades: list[dict], daily_rows: list[dict],
-                    first_day: int, last_day: int,
-                    initial_capital: float) -> tuple[float, dict]:
-    """Mean daily open notional / beginning-of-day equity over inclusive days."""
-    validated = []
+def _asset_exposure(trades: list[dict], first_day: int, last_day: int,
+                    initial_capital: float) -> tuple[float, dict, dict]:
+    """Return mean ē, daily ē, and realized daily net returns for one asset."""
     for row in trades:
         _validate_trade(row, "asset")
-        validated.append(row)
 
     exposure_by_day = {}
+    strategy_return_by_day = {}
     for day in range(first_day, last_day + 1):
         day_start, day_end = day * DAY_MS, (day + 1) * DAY_MS
-        # Realized PnL is included only after the trade has closed before this day.
-        realized = sum(float(t["pnl_usd"]) for t in validated
-                       if int(t["exit_time"]) < day_start)
-        beginning_capital = float(initial_capital) + realized
+        realized_before = sum(
+            float(t["pnl_usd"]) for t in trades
+            if int(t["exit_time"]) < day_start
+        )
+        beginning_capital = float(initial_capital) + realized_before
         if not isfinite(beginning_capital) or beginning_capital <= 0:
             raise ValueError(
                 f"non-positive beginning-of-day capital for UTC day {day}: "
                 f"{beginning_capital}"
             )
+
         open_notional = sum(
-            float(t["notional"]) for t in validated
+            float(t["notional"]) for t in trades
             if int(t["entry_time"]) < day_end and int(t["exit_time"]) >= day_start
         )
         exposure_by_day[day] = open_notional / beginning_capital
 
-    mean_exposure = (sum(exposure_by_day.values()) / len(exposure_by_day)
-                     if exposure_by_day else 0.0)
-    return mean_exposure, exposure_by_day
+        realized_today = sum(
+            float(t["pnl_usd"]) for t in trades
+            if day_start <= int(t["exit_time"]) < day_end
+        )
+        strategy_return_by_day[day] = realized_today / beginning_capital
+
+    mean_exposure = (
+        sum(exposure_by_day.values()) / len(exposure_by_day)
+        if exposure_by_day else 0.0
+    )
+    return mean_exposure, exposure_by_day, strategy_return_by_day
 
 
 def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
                           daily_rows_by_asset: dict[str, list[dict]],
                           initial_capital: float = CAPITAL_USD) -> dict:
-    """Compute locked 6b statistic on the equal-weight five-asset portfolio.
+    """Compute section 6b on the equal-weight five-asset portfolio.
 
-    The one-time comparator cost is charged on the first calendar day of the
-    common evaluation window, as selected before any candidate result is seen.
+    The one-time comparator cost is charged on the first common evaluation
+    return day. This convention is fixed in code before any candidate result.
     """
     if not isfinite(float(initial_capital)) or float(initial_capital) <= 0:
         raise ValueError("initial_capital must be finite and strictly positive")
@@ -89,10 +96,10 @@ def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
             close = float(row["close"])
             if not isfinite(close) or close <= 0:
                 raise ValueError(f"{asset}: invalid daily close on UTC day {day}")
+            if day in closes:
+                raise ValueError(f"{asset}: duplicate daily candle date {day}")
             closes[day] = close
         days = sorted(closes)
-        if len(days) != len(set(days)):
-            raise ValueError(f"{asset}: duplicate daily candle dates")
         close_by_asset[asset] = closes
         ranges.append((days[0], days[-1]))
 
@@ -107,24 +114,28 @@ def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
         raise ValueError("insufficient common daily return observations")
 
     exposures = {}
+    strategy_returns_by_asset = {}
     for asset in ASSETS:
-        exposure, _ = _asset_exposure(
-            trades_by_asset.get(asset, []), daily_rows_by_asset[asset],
-            first_day, last_day, float(initial_capital)
+        exposure, _, strategy_returns = _asset_exposure(
+            trades_by_asset.get(asset, []), first_day, last_day,
+            float(initial_capital)
         )
         exposures[asset] = exposure
+        strategy_returns_by_asset[asset] = strategy_returns
 
     diffs = []
     for day in valid_days:
-        daily_portfolio_diff = 0.0
+        portfolio_diff = 0.0
         for asset in ASSETS:
-            daily_return = (close_by_asset[asset][day] /
-                            close_by_asset[asset][day - 1] - 1.0)
-            comparator_return = exposures[asset] * daily_return
+            asset_return = (
+                close_by_asset[asset][day] / close_by_asset[asset][day - 1] - 1.0
+            )
+            comparator_return = exposures[asset] * asset_return
             if day == valid_days[0]:
                 comparator_return -= exposures[asset] * ROUND_TRIP_COST
-            daily_portfolio_diff += -comparator_return
-        diffs.append(daily_portfolio_diff / len(ASSETS))
+            strategy_return = strategy_returns_by_asset[asset].get(day, 0.0)
+            portfolio_diff += strategy_return - comparator_return
+        diffs.append(portfolio_diff / len(ASSETS))
 
     observed, p_value = boot(diffs, B=10000, L=5, seed=20261109)
     return {
