@@ -1,13 +1,14 @@
 """Locked Signal Lab section 6b exposure-matched test.
 
-Reuses the exact moving-block bootstrap function from signal_lab_runner.py.
+Consumes an explicit candidate trade-log path, restricts all observations to the
+chronological development interval, and reuses the locked moving-block bootstrap.
 No strategy execution, holdout access, parameter tuning, or network access occurs.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import json
-import sys
 from datetime import datetime, timezone
 from math import isfinite
 from pathlib import Path
@@ -39,7 +40,7 @@ def _validate_trade(row: dict, asset: str) -> None:
 
 def _asset_exposure(trades: list[dict], first_day: int, last_day: int,
                     initial_capital: float) -> tuple[float, dict, dict]:
-    """Return mean ē, daily ē, and realized daily net returns for one asset."""
+    """Time-weighted daily open notional / beginning-of-day capital."""
     for row in trades:
         _validate_trade(row, "asset")
 
@@ -49,7 +50,7 @@ def _asset_exposure(trades: list[dict], first_day: int, last_day: int,
         day_start, day_end = day * DAY_MS, (day + 1) * DAY_MS
         realized_before = sum(
             float(t["pnl_usd"]) for t in trades
-            if int(t["exit_time"]) < day_start
+            if int(t["exit_time"]) <= day_start
         )
         beginning_capital = float(initial_capital) + realized_before
         if not isfinite(beginning_capital) or beginning_capital <= 0:
@@ -58,15 +59,20 @@ def _asset_exposure(trades: list[dict], first_day: int, last_day: int,
                 f"{beginning_capital}"
             )
 
-        open_notional = sum(
-            float(t["notional"]) for t in trades
-            if int(t["entry_time"]) < day_end and int(t["exit_time"]) >= day_start
-        )
-        exposure_by_day[day] = open_notional / beginning_capital
+        open_notional_ms = 0.0
+        for trade in trades:
+            overlap_ms = max(
+                0,
+                min(int(trade["exit_time"]), day_end)
+                - max(int(trade["entry_time"]), day_start),
+            )
+            open_notional_ms += float(trade["notional"]) * overlap_ms
+        average_open_notional = open_notional_ms / DAY_MS
+        exposure_by_day[day] = average_open_notional / beginning_capital
 
         realized_today = sum(
             float(t["pnl_usd"]) for t in trades
-            if day_start <= int(t["exit_time"]) < day_end
+            if day_start < int(t["exit_time"]) <= day_end
         )
         strategy_return_by_day[day] = realized_today / beginning_capital
 
@@ -77,23 +83,24 @@ def _asset_exposure(trades: list[dict], first_day: int, last_day: int,
     return mean_exposure, exposure_by_day, strategy_return_by_day
 
 
-def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
-                          daily_rows_by_asset: dict[str, list[dict]],
-                          initial_capital: float = CAPITAL_USD) -> dict:
-    """Compute section 6b on the equal-weight five-asset portfolio.
-
-    The one-time comparator cost is charged on the first common evaluation
-    return day. This convention is fixed in code before any candidate result.
-    """
+def exposure_matched_test(
+    trades_by_asset: dict[str, list[dict]],
+    daily_rows_by_asset: dict[str, list[dict]],
+    initial_capital: float = CAPITAL_USD,
+    evaluation_start_day: int | None = None,
+    evaluation_end_day: int | None = None,
+) -> dict:
+    """Compute section 6b only inside the explicitly supplied dev interval."""
     if not isfinite(float(initial_capital)) or float(initial_capital) <= 0:
         raise ValueError("initial_capital must be finite and strictly positive")
+    if evaluation_start_day is None or evaluation_end_day is None:
+        raise ValueError("explicit development evaluation day bounds are required")
+    if evaluation_end_day <= evaluation_start_day:
+        raise ValueError("development evaluation interval must contain at least two days")
 
     close_by_asset = {}
-    ranges = []
     for asset in ASSETS:
         rows = daily_rows_by_asset.get(asset, [])
-        if len(rows) < 2:
-            raise ValueError(f"{asset}: at least two daily candles are required")
         closes = {}
         for row in rows:
             day = _utc_day(row["open_time"])
@@ -103,30 +110,29 @@ def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
             if day in closes:
                 raise ValueError(f"{asset}: duplicate daily candle date {day}")
             closes[day] = close
-        days = sorted(closes)
+        required_days = range(evaluation_start_day - 1, evaluation_end_day + 1)
+        missing_days = [day for day in required_days if day not in closes]
+        if missing_days:
+            raise ValueError(f"{asset}: missing daily candles inside development interval")
         close_by_asset[asset] = closes
-        ranges.append((days[0], days[-1]))
-
-    first_day = max(start for start, _ in ranges)
-    last_day = min(end for _, end in ranges)
-    valid_days = [
-        day for day in range(first_day + 1, last_day + 1)
-        if all(day in close_by_asset[a] and day - 1 in close_by_asset[a]
-               for a in ASSETS)
-    ]
-    if len(valid_days) < 2:
-        raise ValueError("insufficient common daily return observations")
 
     exposures = {}
     strategy_returns_by_asset = {}
     for asset in ASSETS:
+        asset_trades = trades_by_asset.get(asset, [])
+        for trade in asset_trades:
+            _validate_trade(trade, asset)
+            if (int(trade["entry_time"]) < evaluation_start_day * DAY_MS
+                    or int(trade["exit_time"]) > (evaluation_end_day + 1) * DAY_MS):
+                raise ValueError(f"{asset}: candidate trade lies outside development interval")
         exposure, _, strategy_returns = _asset_exposure(
-            trades_by_asset.get(asset, []), first_day, last_day,
+            asset_trades, evaluation_start_day, evaluation_end_day,
             float(initial_capital)
         )
         exposures[asset] = exposure
         strategy_returns_by_asset[asset] = strategy_returns
 
+    valid_days = list(range(evaluation_start_day + 1, evaluation_end_day + 1))
     diffs = []
     for day in valid_days:
         portfolio_diff = 0.0
@@ -145,6 +151,12 @@ def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
     return {
         "status": "COMPUTED",
         "section": "6b",
+        "evaluation_start_day_utc": datetime.fromtimestamp(
+            evaluation_start_day * 86400, tz=timezone.utc
+        ).date().isoformat(),
+        "evaluation_end_day_utc": datetime.fromtimestamp(
+            evaluation_end_day * 86400, tz=timezone.utc
+        ).date().isoformat(),
         "exposure_per_asset": exposures,
         "evaluation_days": len(valid_days),
         "one_time_cost_day_utc": datetime.fromtimestamp(
@@ -165,13 +177,35 @@ def exposure_matched_test(trades_by_asset: dict[str, list[dict]],
     }
 
 
+def _development_day_bounds(timeframe: str, data_dir: Path) -> tuple[int, int]:
+    starts, ends = [], []
+    for asset in ASSETS:
+        path = data_dir / f"{asset}_{timeframe}.csv"
+        if not path.exists():
+            raise FileNotFoundError(f"missing timeframe OHLC file: {path}")
+        with path.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        split = int(len(rows) * 0.6)
+        if split < 2:
+            raise ValueError(f"{asset}: insufficient development candles")
+        starts.append(_utc_day(int(rows[0]["open_time"])))
+        ends.append(_utc_day(int(rows[split - 1]["close_time"])))
+    start, end = max(starts), min(ends)
+    if end <= start:
+        raise ValueError("no common development date interval across assets")
+    return start, end
+
+
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] not in ("15m", "1h", "4h", "1d"):
-        raise SystemExit("usage: python tools/signal_lab_6b.py <15m|1h|4h|1d>")
-    timeframe = sys.argv[1]
-    trade_path = Path("signal_lab/reports") / f"dev_multi_{timeframe}_trades.jsonl"
-    if not trade_path.exists():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("timeframe", choices=("15m", "1h", "4h", "1d"))
+    parser.add_argument("candidate_trade_log", type=Path)
+    args = parser.parse_args()
+    trade_path = args.candidate_trade_log
+    if not trade_path.is_file():
         raise FileNotFoundError(f"missing candidate trade log: {trade_path}")
+
+    start_day, end_day = _development_day_bounds(args.timeframe, Path("signal_lab/data"))
     trades_by_asset = {asset: [] for asset in ASSETS}
     with trade_path.open(encoding="utf-8") as handle:
         for line_no, line in enumerate(handle, 1):
@@ -193,16 +227,18 @@ def main() -> None:
             daily_rows_by_asset[asset] = [
                 {"open_time": int(row["open_time"]), "close": float(row["close"])}
                 for row in csv.DictReader(handle)
+                if start_day - 1 <= _utc_day(int(row["open_time"])) <= end_day
             ]
 
-    result = exposure_matched_test(trades_by_asset, daily_rows_by_asset)
-    result["timeframe"] = timeframe
+    result = exposure_matched_test(
+        trades_by_asset, daily_rows_by_asset,
+        evaluation_start_day=start_day, evaluation_end_day=end_day,
+    )
+    result["timeframe"] = args.timeframe
     result["trade_log"] = str(trade_path)
-    result["research_only"] = True
-    result["live_orders"] = False
-    output = Path("signal_lab/reports") / f"exposure_matched_6b_{timeframe}.json"
+    output = Path("signal_lab/reports") / f"exposure_matched_6b_{args.timeframe}.json"
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+    output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
 
 
